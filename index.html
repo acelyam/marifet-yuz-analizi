@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI FACE ANALYZER PRO - Web</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body { background: #141419; color: #f0f0f5; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 16px; }
+    header { width: 100%; max-width: 1120px; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; background: #1e1e26; border-radius: 10px; margin-bottom: 14px; }
+    header h1 { font-size: 1.2rem; letter-spacing: 0.5px; }
+    #fps { color: #00e676; font-weight: 600; font-size: 0.95rem; }
+    .container { width: 100%; max-width: 1120px; display: grid; grid-template-columns: 1fr 330px; gap: 16px; }
+    @media (max-width: 860px) { .container { grid-template-columns: 1fr; } }
+    .video-box { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
+    video, canvas { position: absolute; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .panel { background: #1e1e26; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .panel h2 { font-size: 1rem; color: #b0b3c0; border-bottom: 1px solid #2e2e3a; padding-bottom: 8px; }
+    .status-box { padding: 14px; border-radius: 8px; text-align: center; font-weight: 700; font-size: 1.1rem; color: #111; background: #c8c8c8; transition: background 0.2s; }
+    .metric { display: flex; flex-direction: column; gap: 5px; }
+    .metric-head { display: flex; justify-content: space-between; font-size: 0.88rem; }
+    .bar-bg { width: 100%; height: 12px; background: #2f2f3d; border-radius: 6px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 6px; transition: width 0.08s linear; }
+    .controls { display: flex; gap: 8px; margin-top: auto; flex-wrap: wrap; }
+    button { flex: 1; padding: 10px 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+    #startBtn { background: #00c853; color: #111; }
+    #toggleDotsBtn { background: #3949ab; color: #fff; }
+    .footer-note { font-size: 0.78rem; color: #8c90a0; text-align: center; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI FACE ANALYZER PRO — CANLI YÜZ ANALİZİ</h1>
+    <span id="fps">FPS: 0</span>
+  </header>
+
+  <div class="container">
+    <div class="video-box">
+      <video id="webcam" autoplay playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>CANLI YÜZ ANALİZİ</h2>
+      <div id="statusBox" class="status-box">KAMERA BEKLENİYOR</div>
+
+      <div class="metric">
+        <div class="metric-head"><span>Gülümseme</span><span id="v-gul">0%</span></div>
+        <div class="bar-bg"><div id="b-gul" class="bar-fill" style="background:#50dc32;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span>Ağız açıklığı</span><span id="v-agiz">0%</span></div>
+        <div class="bar-bg"><div id="b-agiz" class="bar-fill" style="background:#ffdc00;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span>Üzgün ifade benzerliği</span><span id="v-uzgun">0%</span></div>
+        <div class="bar-bg"><div id="b-uzgun" class="bar-fill" style="background:#3296ff;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span>Kaş çatma</span><span id="v-kas">0%</span></div>
+        <div class="bar-bg"><div id="b-kas" class="bar-fill" style="background:#ff3232;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span>Göz genişliği</span><span id="v-genis">0%</span></div>
+        <div class="bar-bg"><div id="b-genis" class="bar-fill" style="background:#ff64dc;"></div></div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span>Göz kapatma</span><span id="v-kapali">0%</span></div>
+        <div class="bar-bg"><div id="b-kapali" class="bar-fill" style="background:#32c8ff;"></div></div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn">Kamerayı Başlat</button>
+        <button id="toggleDotsBtn">Noktalar: Açık</button>
+      </div>
+      <div class="footer-note">478 Nokta | 52 Yüz Hareketi | MARİFET Web</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+    const statusBox = document.getElementById("statusBox");
+    const fpsEl = document.getElementById("fps");
+    const startBtn = document.getElementById("startBtn");
+    const toggleDotsBtn = document.getElementById("toggleDotsBtn");
+
+    let faceLandmarker = null;
+    let running = false;
+    let showDots = true;
+    let lastTime = performance.now();
+
+    const colors = {
+      "GÜLÜMSEME": "#50dc32",
+      "KAHKAHA BENZERİ": "#ffdc00",
+      "ÜZGÜN İFADE": "#4696ff",
+      "KIZGIN İFADE": "#ff4444",
+      "ŞAŞKIN İFADE": "#ff64dc",
+      "NÖTR": "#c8c8c8",
+      "YÜZ BULUNAMADI": "#787878"
+    };
+
+    toggleDotsBtn.addEventListener("click", () => {
+      showDots = !showDots;
+      toggleDotsBtn.textContent = showDots ? "Noktalar: Açık" : "Noktalar: Kapalı";
+    });
+
+    async function initModel() {
+      statusBox.textContent = "MODEL YÜKLENİYOR...";
+      const filesetResolver = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+          delegate: "GPU"
+        },
+        outputFaceBlendshapes: true,
+        runningMode: "VIDEO",
+        numFaces: 1
+      });
+    }
+
+    startBtn.addEventListener("click", async () => {
+      if (running) return;
+      startBtn.disabled = true;
+      if (!faceLandmarker) await initModel();
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        running = true;
+        startBtn.textContent = "Kamera Aktif";
+        predictLoop();
+      });
+    });
+
+    function setBar(id, val) {
+      const pct = Math.round(Math.min(1, Math.max(0, val)) * 100);
+      document.getElementById("v-" + id).textContent = pct + "%";
+      document.getElementById("b-" + id).style.width = pct + "%";
+    }
+
+    function predictLoop() {
+      if (!running) return;
+      const now = performance.now();
+      const fps = Math.round(1000 / Math.max(1, now - lastTime));
+      lastTime = now;
+      fpsEl.textContent = "FPS: " + fps;
+
+      const results = faceLandmarker.detectForVideo(video, now);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+        const landmarks = results.faceLandmarks[0];
+        if (showDots) {
+          ctx.fillStyle = "#00ff99";
+          for (const pt of landmarks) {
+            ctx.beginPath();
+            ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        const bs = {};
+        if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
+          for (const cat of results.faceBlendshapes[0].categories) {
+            bs[cat.categoryName] = cat.score;
+          }
+        }
+
+        const gul = ((bs.mouthSmileLeft || 0) + (bs.mouthSmileRight || 0)) / 2;
+        const agiz = bs.jawOpen || 0;
+        const uzgun = 0.65 * (((bs.mouthFrownLeft || 0) + (bs.mouthFrownRight || 0)) / 2) + 0.35 * (bs.browInnerUp || 0);
+        const kas = ((bs.browDownLeft || 0) + (bs.browDownRight || 0)) / 2;
+        const genis = ((bs.eyeWideLeft || 0) + (bs.eyeWideRight || 0)) / 2;
+        const kapali = ((bs.eyeBlinkLeft || 0) + (bs.eyeBlinkRight || 0)) / 2;
+
+        setBar("gul", gul);
+        setBar("agiz", agiz);
+        setBar("uzgun", uzgun);
+        setBar("kas", kas);
+        setBar("genis", genis);
+        setBar("kapali", kapali);
+
+        let ifade = "NÖTR";
+        if (gul > 0.50 && agiz > 0.35) ifade = "KAHKAHA BENZERİ";
+        else if (gul > 0.40) ifade = "GÜLÜMSEME";
+        else if (agiz > 0.35 && genis > 0.20) ifade = "ŞAŞKIN İFADE";
+        else if (kas > 0.45 && gul < 0.20) ifade = "KIZGIN İFADE";
+        else if (uzgun > 0.22 && gul < 0.20) ifade = "ÜZGÜN İFADE";
+
+        statusBox.textContent = ifade;
+        statusBox.style.background = colors[ifade];
+      } else {
+        statusBox.textContent = "YÜZ BULUNAMADI";
+        statusBox.style.background = colors["YÜZ BULUNAMADI"];
+      }
+
+      requestAnimationFrame(predictLoop);
+    }
+  </script>
+</body>
+</html>
